@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Babylon.js Collision Demo</title>
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <script src="https://cdn.jsdelivr.net/npm/nipplejs@0.9.0/dist/nipplejs.min.js"></script>
+  <style>
+    html, body {
+      overflow: hidden;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      background: #1d1f21;
+      font-family: 'Segoe UI', sans-serif;
+    }
+    #renderCanvas {
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      outline: none;
+    }
+    #joystickContainer {
+      position: absolute;
+      bottom: 60px;
+      left: 60px;
+      width: 120px;
+      height: 120px;
+    }
+    .swal2-popup {
+      background: rgba(20, 20, 20, 0.9);
+      color: #fff;
+      border-radius: 20px;
+      box-shadow: 0 0 20px #ff5555;
+      font-size: 0.77rem;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="renderCanvas"></canvas>
+  <div id="joystickContainer"></div>
+
+  <script>
+    const canvas = document.getElementById("renderCanvas");
+    const engine = new BABYLON.Engine(canvas, true);
+
+    const createScene = () => {
+      const scene = new BABYLON.Scene(engine);
+      scene.clearColor = new BABYLON.Color3(0.4, 0.7, 0.4);
+
+      const camera = new BABYLON.ArcRotateCamera("camera", Math.PI / 2, Math.PI / 3, 12, BABYLON.Vector3.Zero(), scene);
+      camera.attachControl(canvas, true);
+
+      const light = new BABYLON.HemisphericLight("light", new BABYLON.Vector3(0, 1, 0), scene);
+      light.intensity = 0.9;
+
+      // Ground
+      const ground = BABYLON.MeshBuilder.CreateGround("ground", { width: 20, height: 20 }, scene);
+      const groundMat = new BABYLON.StandardMaterial("groundMat", scene);
+      groundMat.diffuseColor = new BABYLON.Color3(0.1, 0.6, 0.1);
+      ground.material = groundMat;
+
+      // Ball
+      const ball = BABYLON.MeshBuilder.CreateSphere("ball", { diameter: 1 }, scene);
+      const ballMat = new BABYLON.StandardMaterial("ballMat", scene);
+      ballMat.diffuseColor = new BABYLON.Color3(1, 0.3, 0.3);
+      ball.material = ballMat;
+      const startPos = new BABYLON.Vector3(0, 0.6, 0);
+      ball.position.copyFrom(startPos);
+
+      // Obstacles
+      const box1 = BABYLON.MeshBuilder.CreateBox("box1", { size: 1.5 }, scene);
+      box1.position = new BABYLON.Vector3(3, 0.75, 0);
+      const boxMat1 = new BABYLON.StandardMaterial("boxMat1", scene);
+      boxMat1.diffuseColor = new BABYLON.Color3(1, 0, 0);
+      box1.material = boxMat1;
+
+      const box2 = BABYLON.MeshBuilder.CreateBox("box2", { size: 1.5 }, scene);
+      box2.position = new BABYLON.Vector3(-3, 0.75, -3);
+      const boxMat2 = new BABYLON.StandardMaterial("boxMat2", scene);
+      boxMat2.diffuseColor = new BABYLON.Color3(1, 0, 0);
+      box2.material = boxMat2;
+
+      // Motion setup
+      let velocity = new BABYLON.Vector3(0, 0, 0);
+      const speed = 0.08;
+      let collisionDetected = false;
+      let gameStarted = false;
+      let bounceFactor = -0.4;
+
+      // Joystick
+      const joystick = nipplejs.create({
+        zone: document.getElementById("joystickContainer"),
+        mode: "static",
+        position: { left: "60px", bottom: "60px" },
+        color: "white",
+      });
+
+      joystick.on("move", (evt, data) => {
+        if (!data.direction) return;
+        const dir = data.direction.angle;
+        let newVel = new BABYLON.Vector3(0, 0, 0);
+
+        if (dir === "up") newVel.z = -speed;
+        if (dir === "down") newVel.z = speed;
+        if (dir === "left") newVel.x = speed;
+        if (dir === "right") newVel.x = -speed;
+
+        if (!collisionDetected) {
+          velocity.copyFrom(newVel);
+          gameStarted = true;
+        }
+      });
+
+      joystick.on("end", () => velocity.set(0, 0, 0));
+
+      // Collision Detection
+      function checkCollision(a, b) {
+        return a.intersectsMesh(b, false);
+      }
+
+      function showCollisionPopup() {
+        if (collisionDetected) return; 
+        collisionDetected = true;
+        ball.material.diffuseColor = new BABYLON.Color3(1, 0, 0);
+        velocity.scaleInPlace(0);
+
+        Swal.fire({
+          title: "💥 Collision Detected!",
+          text: "You hit an obstacle! Tap anywhere or press Restart to try again.",
+          icon: "error",
+          background: "#111",
+          color: "#fff",
+          confirmButtonText: "Restart Game",
+          confirmButtonColor: "#ff5555",
+          allowOutsideClick: true,
+          allowEscapeKey: false,
+        }).then(() => resetGame());
+      }
+
+      function resetGame() {
+        ball.position.copyFrom(startPos);
+        ball.material.diffuseColor = new BABYLON.Color3(1, 0.3, 0.3);
+        collisionDetected = false;
+        gameStarted = false;
+        velocity.set(0, 0, 0);
+      }
+
+      // Game Loop
+      scene.onBeforeRenderObservable.add(() => {
+        if (collisionDetected || !gameStarted) return;
+
+        ball.position.addInPlace(velocity);
+
+        //wall bounce
+        if (ball.position.x > 9.5 || ball.position.x < -9.5) {
+          velocity.x *= bounceFactor;
+          ball.position.x = BABYLON.Scalar.Clamp(ball.position.x, -9.5, 9.5);
+        }
+        if (ball.position.z > 9.5 || ball.position.z < -9.5) {
+          velocity.z *= bounceFactor;
+          ball.position.z = BABYLON.Scalar.Clamp(ball.position.z, -9.5, 9.5);
+        }
+
+        // Slowdown (friction)
+        velocity.scaleInPlace(0.99);
+
+        //check collision once game started
+        if (gameStarted && (checkCollision(ball, box1) || checkCollision(ball, box2))) {
+          showCollisionPopup();
+        }
+      });
+
+      return scene;
+    };
+
+    const scene = createScene();
+    engine.runRenderLoop(() => scene.render());
+    window.addEventListener("resize", () => engine.resize());
+  </script>
+</body>
+</html>
