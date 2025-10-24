@@ -1,12 +1,13 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <title>Babylon.js Collision Demo</title>
+  <title>Babylon.js Positive Obstacles Demo</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script src="https://cdn.babylonjs.com/babylon.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script src="https://cdn.jsdelivr.net/npm/nipplejs@0.9.0/dist/nipplejs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <style>
-    html, body {
+     html, body {
       overflow: hidden;
       width: 100%;
       height: 100%;
@@ -34,11 +35,23 @@
       box-shadow: 0 0 20px #ff5555;
       font-size: 0.77rem;
     }
+    #scoreBoard {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      color: white;
+      font-size: 22px;
+      font-family: Arial, sans-serif;
+      background: rgba(0,0,0,0.4);
+      padding: 8px 15px;
+      border-radius: 10px;
+    }
   </style>
 </head>
 <body>
-  <canvas id="renderCanvas"></canvas>
   <div id="joystickContainer"></div>
+  <div id="scoreBoard">Score: 0</div>
+  <canvas id="renderCanvas"></canvas>
 
   <script>
     const canvas = document.getElementById("renderCanvas");
@@ -68,7 +81,7 @@
       const startPos = new BABYLON.Vector3(0, 0.6, 0);
       ball.position.copyFrom(startPos);
 
-      // Obstacles
+      // Negative Obstacles (red)
       const box1 = BABYLON.MeshBuilder.CreateBox("box1", { size: 1.5 }, scene);
       box1.position = new BABYLON.Vector3(3, 0.75, 0);
       const boxMat1 = new BABYLON.StandardMaterial("boxMat1", scene);
@@ -81,14 +94,34 @@
       boxMat2.diffuseColor = new BABYLON.Color3(1, 0, 0);
       box2.material = boxMat2;
 
-      // Motion setup
+      // Positive Obstacles (green)
+      const good1 = BABYLON.MeshBuilder.CreateBox("good1", { diameter: 1 }, scene);
+      good1.position = new BABYLON.Vector3(3, 0.6, 4);
+      const goodMat1 = new BABYLON.StandardMaterial("goodMat1", scene);
+      goodMat1.diffuseColor = new BABYLON.Color3(0, 1, 0);
+      good1.material = goodMat1;
+
+      const good2 = BABYLON.MeshBuilder.CreateBox("good2", { diameter: 1 }, scene);
+      good2.position = new BABYLON.Vector3(-3, 0.6, 3);
+      const goodMat2 = new BABYLON.StandardMaterial("goodMat2", scene);
+      goodMat2.diffuseColor = new BABYLON.Color3(0, 1, 0);
+      good2.material = goodMat2;
+
+      // Motion and Game state
       let velocity = new BABYLON.Vector3(0, 0, 0);
       const speed = 0.08;
       let collisionDetected = false;
       let gameStarted = false;
       let bounceFactor = -0.4;
+      let score = 0;
 
-      // Joystick
+      // Score display
+      const scoreBoard = document.getElementById("scoreBoard");
+      function updateScore() {
+        scoreBoard.textContent = `Score: ${score}`;
+      }
+
+      // Joystick control
       const joystick = nipplejs.create({
         zone: document.getElementById("joystickContainer"),
         mode: "static",
@@ -114,27 +147,26 @@
 
       joystick.on("end", () => velocity.set(0, 0, 0));
 
-      // Collision Detection
+      // Collision detection
       function checkCollision(a, b) {
         return a.intersectsMesh(b, false);
       }
 
       function showCollisionPopup() {
-        if (collisionDetected) return; 
+        if (collisionDetected) return;
         collisionDetected = true;
         ball.material.diffuseColor = new BABYLON.Color3(1, 0, 0);
         velocity.scaleInPlace(0);
 
         Swal.fire({
           title: "💥 Collision Detected!",
-          text: "You hit an obstacle! Tap anywhere or press Restart to try again.",
+          text: "You hit a negative obstacle! Tap to restart.",
           icon: "error",
           background: "#111",
           color: "#fff",
-          confirmButtonText: "Restart Game",
+          confirmButtonText: "Restart",
           confirmButtonColor: "#ff5555",
           allowOutsideClick: true,
-          allowEscapeKey: false,
         }).then(() => resetGame());
       }
 
@@ -144,15 +176,21 @@
         collisionDetected = false;
         gameStarted = false;
         velocity.set(0, 0, 0);
+        score = 0;
+        updateScore();
+
+        // Restore positive obstacles
+        if (!good1.isEnabled()) good1.setEnabled(true);
+        if (!good2.isEnabled()) good2.setEnabled(true);
       }
 
-      // Game Loop
+      // Game loop
       scene.onBeforeRenderObservable.add(() => {
         if (collisionDetected || !gameStarted) return;
 
         ball.position.addInPlace(velocity);
 
-        //wall bounce
+        // Wall bounce
         if (ball.position.x > 9.5 || ball.position.x < -9.5) {
           velocity.x *= bounceFactor;
           ball.position.x = BABYLON.Scalar.Clamp(ball.position.x, -9.5, 9.5);
@@ -162,13 +200,31 @@
           ball.position.z = BABYLON.Scalar.Clamp(ball.position.z, -9.5, 9.5);
         }
 
-        // Slowdown (friction)
         velocity.scaleInPlace(0.99);
 
-        //check collision once game started
-        if (gameStarted && (checkCollision(ball, box1) || checkCollision(ball, box2))) {
+        // Negative collision
+        if (checkCollision(ball, box1) || checkCollision(ball, box2)) {
           showCollisionPopup();
         }
+
+        // Positive collision
+        [good1, good2].forEach(good => {
+          if (good.isEnabled() && checkCollision(ball, good)) {
+            good.setEnabled(false);
+            score += 10;
+            updateScore();
+
+            Swal.fire({
+              title: "+10 Points!",
+              text: "Nice! You collected a bonus!",
+              icon: "success",
+              toast: true,
+              position: "top-end",
+              showConfirmButton: false,
+              timer: 2000,
+            });
+          }
+        });
       });
 
       return scene;
